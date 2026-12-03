@@ -181,6 +181,12 @@ function pbc_checkout_pickup_day_required() {
 }
 
 function pbc_get_selected_delivery_pickup_day_slug() {
+    $posted = pbc_parse_checkout_posted_field_data();
+
+    if ( ! empty( $posted['pbc_delivery_pickup_day'] ) ) {
+        return sanitize_title( (string) $posted['pbc_delivery_pickup_day'] );
+    }
+
     if ( function_exists( 'WC' ) && WC()->session ) {
         $session_slug = WC()->session->get( 'pbc_delivery_pickup_day_slug' );
 
@@ -285,18 +291,60 @@ function pbc_get_regional_shipping_route_label() {
 }
 
 /**
- * Secondary line under regional shipping (no route name — shown separately).
+ * Pickup day label from checkout session (when selected).
  */
-function pbc_get_regional_shipping_cart_hint() {
+function pbc_get_regional_shipping_pickup_day_label() {
     if ( ! pbc_regional_routes_apply_to_cart() ) {
         return '';
     }
 
-    if ( pbc_get_regional_shipping_route_label() !== '' ) {
-        return __( 'Add your full street address at checkout.', 'sage' );
+    $slug = pbc_get_selected_delivery_pickup_day_slug();
+    $day  = $slug ? pbc_get_regional_pickup_day_by_slug( $slug ) : null;
+
+    return $day ? $day['label'] : '';
+}
+
+/**
+ * One-line regional delivery summary for order totals (route + optional pickup).
+ */
+function pbc_get_regional_shipping_summary_text() {
+    if ( ! pbc_regional_routes_apply_to_cart() ) {
+        return '';
     }
 
-    return __( 'Choose your delivery route at checkout.', 'sage' );
+    $route_label  = pbc_get_regional_shipping_route_label();
+    $pickup_label = pbc_get_regional_shipping_pickup_day_label();
+
+    if ( $route_label === '' ) {
+        if ( is_checkout() ) {
+            return __( 'Choose your route and delivery day above.', 'sage' );
+        }
+
+        return __( 'Route and delivery day chosen at checkout.', 'sage' );
+    }
+
+    $parts = [ $route_label ];
+
+    if ( $pickup_label !== '' ) {
+        $parts[] = $pickup_label;
+    }
+
+    return implode( ' · ', $parts );
+}
+
+/**
+ * Secondary line under regional shipping (cart only; checkout uses the route callout above).
+ */
+function pbc_get_regional_shipping_cart_hint() {
+    if ( ! pbc_regional_routes_apply_to_cart() || is_checkout() ) {
+        return '';
+    }
+
+    if ( pbc_get_regional_shipping_route_label() !== '' ) {
+        return __( 'Add your full street address when you check out.', 'sage' );
+    }
+
+    return __( 'Choose your delivery route when you check out.', 'sage' );
 }
 
 function pbc_render_checkout_delivery_route_section() {
@@ -310,7 +358,7 @@ function pbc_render_checkout_delivery_route_section() {
 
     if ( ! is_string( $intro ) || trim( $intro ) === '' ) {
         $intro = __(
-            'Choose when and where we deliver your cider on this regional run. Shipping is free. We still need your full address below for order records.',
+            'Choose when and where we deliver your cider. Delivery is free!',
             'sage'
         );
     }
@@ -344,7 +392,26 @@ function pbc_render_checkout_delivery_route_section() {
     $GLOBALS['pbc_rendering_delivery_route'] = false;
 }
 
+/**
+ * @return array<string, string>
+ */
+function pbc_parse_checkout_posted_field_data() {
+    if ( isset( $_POST['post_data'] ) && is_string( $_POST['post_data'] ) ) {
+        parse_str( wp_unslash( $_POST['post_data'] ), $data );
+
+        return is_array( $data ) ? $data : [];
+    }
+
+    return [];
+}
+
 function pbc_get_selected_delivery_route_slug() {
+    $posted = pbc_parse_checkout_posted_field_data();
+
+    if ( ! empty( $posted['pbc_delivery_route'] ) ) {
+        return sanitize_title( (string) $posted['pbc_delivery_route'] );
+    }
+
     if ( function_exists( 'WC' ) && WC()->session ) {
         $session_slug = WC()->session->get( 'pbc_delivery_route_slug' );
 
@@ -843,17 +910,9 @@ add_filter(
             return $rates;
         }
 
-        $slug  = pbc_get_selected_delivery_route_slug();
-        $route = $slug ? pbc_get_regional_route_by_slug( $slug ) : null;
-        $label = $route ? $route['label'] : __( 'Regional delivery', 'sage' );
-
         $rate = new \WC_Shipping_Rate(
             'pbc_regional_delivery',
-            sprintf(
-                /* translators: %s: delivery route label */
-                __( 'Free delivery — %s', 'sage' ),
-                $label
-            ),
+            __( 'Included', 'sage' ),
             0,
             [],
             'pbc_regional_delivery'
@@ -914,6 +973,11 @@ add_action(
         if ( ! empty( $data['pbc_delivery_pickup_day'] ) ) {
             WC()->session->set( 'pbc_delivery_pickup_day_slug', sanitize_title( $data['pbc_delivery_pickup_day'] ) );
         }
+
+        if ( pbc_regional_routes_apply_to_cart() && WC()->cart ) {
+            WC()->session->set( 'shipping_for_package_0', false );
+            WC()->cart->calculate_shipping();
+        }
     }
 );
 
@@ -936,7 +1000,7 @@ add_action(
             $day      = pbc_get_regional_pickup_day_by_slug( $day_slug );
 
             if ( ! $day ) {
-                wc_add_notice( __( 'Please select a valid pickup day for this delivery run.', 'sage' ), 'error' );
+                wc_add_notice( __( 'Please select a valid delivery day for this delivery run.', 'sage' ), 'error' );
             }
         }
     }
@@ -1011,7 +1075,7 @@ add_action(
         }
 
         if ( $pickup || $pickup_raw ) {
-            echo esc_html__( 'Pickup day:', 'sage' ) . ' ' . esc_html( $pickup !== '' ? $pickup : $pickup_raw );
+            echo esc_html__( 'Delivery day:', 'sage' ) . ' ' . esc_html( $pickup !== '' ? $pickup : $pickup_raw );
         }
 
         echo '</p>';

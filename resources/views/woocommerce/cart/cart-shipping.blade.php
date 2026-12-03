@@ -10,7 +10,7 @@
 defined( 'ABSPATH' ) || exit;
 
 use function App\pbc_get_regional_shipping_cart_hint;
-use function App\pbc_get_regional_shipping_route_label;
+use function App\pbc_get_regional_shipping_summary_text;
 use function App\pbc_regional_routes_apply_to_cart;
 
 $formatted_destination    = isset( $formatted_destination ) ? $formatted_destination : WC()->countries->get_formatted_address( $package['destination'], ', ' );
@@ -18,7 +18,7 @@ $has_calculated_shipping  = ! empty( $has_calculated_shipping );
 $show_shipping_calculator = ! empty( $show_shipping_calculator );
 $calculator_text          = '';
 $regional_shipping        = pbc_regional_routes_apply_to_cart();
-$regional_route_label     = $regional_shipping ? pbc_get_regional_shipping_route_label() : '';
+$regional_summary         = $regional_shipping ? pbc_get_regional_shipping_summary_text() : '';
 $regional_shipping_hint   = $regional_shipping ? pbc_get_regional_shipping_cart_hint() : '';
 ?>
 <tr class="woocommerce-shipping-totals shipping<?php echo $regional_shipping ? ' pbc-regional-shipping-totals' : ''; ?>">
@@ -41,14 +41,10 @@ $regional_shipping_hint   = $regional_shipping ? pbc_get_regional_shipping_cart_
 					<?php endforeach; ?>
 				</ul>
 				<div class="pbc-regional-shipping-summary">
-					<div class="pbc-regional-shipping-summary__line">
-						<span class="pbc-regional-shipping-summary__badge"><?php esc_html_e( 'Free delivery', 'sage' ); ?></span>
-						<?php if ( $regional_route_label ) : ?>
-							<span class="pbc-regional-shipping-summary__route"><?php echo esc_html( $regional_route_label ); ?></span>
-						<?php else : ?>
-							<span class="pbc-regional-shipping-summary__route pbc-regional-shipping-summary__route--pending"><?php esc_html_e( 'Route chosen at checkout', 'sage' ); ?></span>
-						<?php endif; ?>
-					</div>
+					<p class="pbc-regional-shipping-summary__main">
+						<span class="pbc-regional-shipping-summary__detail"><?php echo esc_html( $regional_summary ); ?></span>
+						<span class="pbc-regional-shipping-summary__price"><?php esc_html_e( 'Included', 'sage' ); ?></span>
+					</p>
 					<?php if ( $regional_shipping_hint ) : ?>
 						<p class="pbc-regional-shipping-summary__hint"><?php echo esc_html( $regional_shipping_hint ); ?></p>
 					<?php endif; ?>

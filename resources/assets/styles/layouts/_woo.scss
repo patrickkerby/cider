@@ -1034,36 +1034,41 @@ div.pp_woocommerce_quick_view .pp_close {
     vertical-align: top;
   }
 
+  .pbc-regional-shipping-methods--sr-only {
+    border: 0;
+    clip: rect(0, 0, 0, 0);
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    padding: 0;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
+  }
+
   .pbc-regional-shipping-summary {
-    align-items: flex-end;
-    display: flex;
-    flex-direction: column;
-    gap: 0.375rem;
     margin-left: auto;
-    max-width: 14.5rem;
+    max-width: 16rem;
     text-align: right;
     width: 100%;
   }
 
-  .pbc-regional-shipping-summary__badge {
-    background: rgba($highlight, 0.14);
-    border-radius: 4px;
+  .pbc-regional-shipping-summary__main {
     color: $pbc-charcoal;
-    font-family: $font-family-sans-serif;
-    font-size: 0.875rem;
-    font-weight: 700;
-    letter-spacing: 0.02em;
-    line-height: 1.2;
-    padding: 0.3rem 0.55rem;
-    text-transform: uppercase;
-  }
-
-  .pbc-regional-shipping-summary__route {
-    color: $pbc-charcoal;
+    display: flex;
+    flex-direction: column;
     font-family: $font-family-sans-serif;
     font-size: 0.9375rem;
     font-weight: 600;
+    gap: 0.2rem;
     line-height: 1.35;
+    margin: 0;
+  }
+
+  .pbc-regional-shipping-summary__price {
+    color: rgba($pbc-charcoal, 0.72);
+    font-size: 0.8125rem;
+    font-weight: 500;
   }
 
   .pbc-regional-shipping-summary__hint {
@@ -1072,7 +1077,7 @@ div.pp_woocommerce_quick_view .pp_close {
     font-size: 0.8125rem;
     font-weight: 400;
     line-height: 1.4;
-    margin: 0;
+    margin: 0.35rem 0 0;
   }
 }
 
