@@ -1200,9 +1200,12 @@ add_action(
     }
 );
 
+/**
+ * Save route + delivery day on the order (order API: works with or without HPOS).
+ */
 add_action(
-    'woocommerce_checkout_update_order_meta',
-    function ( $order_id ) {
+    'woocommerce_checkout_create_order',
+    function ( $order ) {
         if ( ! pbc_checkout_route_field_required() && empty( $_POST['pbc_delivery_route'] ) ) {
             return;
         }
@@ -1214,13 +1217,13 @@ add_action(
             return;
         }
 
-        update_post_meta( $order_id, PBC_ORDER_ROUTE_SLUG_META, $route['slug'] );
-        update_post_meta( $order_id, PBC_ORDER_ROUTE_LABEL_META, $route['label'] );
+        $order->update_meta_data( PBC_ORDER_ROUTE_SLUG_META, $route['slug'] );
+        $order->update_meta_data( PBC_ORDER_ROUTE_LABEL_META, $route['label'] );
 
         $event_label = pbc_regional_event_label();
 
         if ( $event_label !== '' ) {
-            update_post_meta( $order_id, PBC_ORDER_EVENT_LABEL_META, $event_label );
+            $order->update_meta_data( PBC_ORDER_EVENT_LABEL_META, $event_label );
         }
 
         if ( isset( $_POST['pbc_delivery_pickup_day'] ) && $_POST['pbc_delivery_pickup_day'] !== '' ) {
@@ -1228,11 +1231,11 @@ add_action(
             $day      = pbc_get_regional_pickup_day_for_route( $day_slug, $route['slug'] );
 
             if ( $day ) {
-                update_post_meta( $order_id, PBC_ORDER_PICKUP_DAY_META, $day['date'] );
-                update_post_meta( $order_id, PBC_ORDER_PICKUP_DAY_LABEL_META, $day['label'] );
+                $order->update_meta_data( PBC_ORDER_PICKUP_DAY_META, $day['date'] );
+                $order->update_meta_data( PBC_ORDER_PICKUP_DAY_LABEL_META, $day['label'] );
 
                 if ( $day['time'] !== '' ) {
-                    update_post_meta( $order_id, PBC_ORDER_PICKUP_TIME_META, $day['time'] );
+                    $order->update_meta_data( PBC_ORDER_PICKUP_TIME_META, $day['time'] );
                 }
             }
         }
@@ -1240,6 +1243,96 @@ add_action(
         if ( function_exists( 'WC' ) && WC()->session ) {
             WC()->session->set( 'pbc_delivery_route_slug', $route['slug'] );
         }
+    }
+);
+
+/**
+ * Customer-facing delivery details from a saved order.
+ *
+ * @return array{route: string, day: string}|null
+ */
+function pbc_get_order_delivery_details( $order ) {
+    if ( ! $order instanceof \WC_Order ) {
+        return null;
+    }
+
+    $route = (string) $order->get_meta( PBC_ORDER_ROUTE_LABEL_META );
+    $day   = (string) $order->get_meta( PBC_ORDER_PICKUP_DAY_LABEL_META );
+
+    if ( $route === '' && $day === '' ) {
+        return null;
+    }
+
+    return [ 'route' => $route, 'day' => $day ];
+}
+
+/**
+ * Delivery details in order emails (customer + admin), after the order table.
+ */
+add_action(
+    'woocommerce_email_after_order_table',
+    function ( $order, $sent_to_admin, $plain_text ) {
+        $details = pbc_get_order_delivery_details( $order );
+
+        if ( ! $details ) {
+            return;
+        }
+
+        if ( $plain_text ) {
+            echo "\n" . strtoupper( __( 'Delivery details', 'sage' ) ) . "\n";
+
+            if ( $details['route'] !== '' ) {
+                echo __( 'Route:', 'sage' ) . ' ' . $details['route'] . "\n";
+            }
+
+            if ( $details['day'] !== '' ) {
+                echo __( 'Delivery:', 'sage' ) . ' ' . $details['day'] . "\n";
+            }
+
+            echo "\n";
+
+            return;
+        }
+        ?>
+        <h2><?php esc_html_e( 'Delivery details', 'sage' ); ?></h2>
+        <p style="margin:0 0 16px;">
+            <?php if ( $details['route'] !== '' ) : ?>
+                <strong><?php esc_html_e( 'Route:', 'sage' ); ?></strong> <?php echo esc_html( $details['route'] ); ?><br>
+            <?php endif; ?>
+            <?php if ( $details['day'] !== '' ) : ?>
+                <strong><?php esc_html_e( 'Delivery:', 'sage' ); ?></strong> <?php echo esc_html( $details['day'] ); ?>
+            <?php endif; ?>
+        </p>
+        <?php
+    },
+    10,
+    3
+);
+
+/**
+ * Delivery details on the thank-you page and My Account order view.
+ */
+add_action(
+    'woocommerce_order_details_after_order_table',
+    function ( $order ) {
+        $details = pbc_get_order_delivery_details( $order );
+
+        if ( ! $details ) {
+            return;
+        }
+        ?>
+        <section class="woocommerce-order-delivery pbc-order-delivery">
+            <h2 class="woocommerce-column__title"><?php esc_html_e( 'Delivery details', 'sage' ); ?></h2>
+            <p>
+                <?php if ( $details['route'] !== '' ) : ?>
+                    <strong><?php esc_html_e( 'Route:', 'sage' ); ?></strong> <?php echo esc_html( $details['route'] ); ?><br>
+                <?php endif; ?>
+                <?php if ( $details['day'] !== '' ) : ?>
+                    <strong><?php esc_html_e( 'Delivery:', 'sage' ); ?></strong> <?php echo esc_html( $details['day'] ); ?>
+                <?php endif; ?>
+            </p>
+        </section>
+        <?php
     }
 );
 
