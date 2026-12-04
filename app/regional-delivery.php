@@ -116,7 +116,9 @@ function pbc_get_regional_route_by_slug( $slug ) {
 }
 
 /**
- * @return array<int, array{date: string, slug: string, label: string}>
+ * Each day's `routes` lists the route slugs it applies to; empty means every route.
+ *
+ * @return array<int, array{date: string, slug: string, label: string, routes: string[]}>
  */
 function pbc_get_regional_pickup_days() {
     if ( ! function_exists( 'get_field' ) ) {
@@ -147,10 +149,17 @@ function pbc_get_regional_pickup_days() {
             $label = $ts ? date_i18n( get_option( 'date_format' ), $ts ) : $date;
         }
 
+        $routes = [];
+
+        if ( ! empty( $row['routes'] ) && is_array( $row['routes'] ) ) {
+            $routes = array_values( array_filter( array_map( 'sanitize_title', $row['routes'] ) ) );
+        }
+
         $days[] = [
-            'date'  => $date,
-            'slug'  => $slug,
-            'label' => $label,
+            'date'   => $date,
+            'slug'   => $slug,
+            'label'  => $label,
+            'routes' => $routes,
         ];
     }
 
@@ -176,8 +185,65 @@ function pbc_get_regional_pickup_day_by_slug( $slug ) {
     return null;
 }
 
+function pbc_pickup_day_applies_to_route( array $day, $route_slug ) {
+    return empty( $day['routes'] ) || in_array( sanitize_title( $route_slug ), $day['routes'], true );
+}
+
+/**
+ * Delivery days available for a route.
+ *
+ * @return array<int, array{date: string, slug: string, label: string, routes: string[]}>
+ */
+function pbc_get_regional_pickup_days_for_route( $route_slug ) {
+    return array_values(
+        array_filter(
+            pbc_get_regional_pickup_days(),
+            function ( $day ) use ( $route_slug ) {
+                return pbc_pickup_day_applies_to_route( $day, $route_slug );
+            }
+        )
+    );
+}
+
+/**
+ * Day by slug, only if it is offered on the given route.
+ */
+function pbc_get_regional_pickup_day_for_route( $day_slug, $route_slug ) {
+    $day = pbc_get_regional_pickup_day_by_slug( $day_slug );
+
+    return ( $day && pbc_pickup_day_applies_to_route( $day, $route_slug ) ) ? $day : null;
+}
+
+/**
+ * Map of route slug => [ [slug, label], ... ] for the checkout script.
+ *
+ * @return array<string, array<int, array{slug: string, label: string}>>
+ */
+function pbc_get_pickup_days_by_route_map() {
+    $map = [];
+
+    foreach ( pbc_get_regional_routes() as $route ) {
+        $map[ $route['slug'] ] = array_map(
+            function ( $day ) {
+                return [ 'slug' => $day['slug'], 'label' => $day['label'] ];
+            },
+            pbc_get_regional_pickup_days_for_route( $route['slug'] )
+        );
+    }
+
+    return $map;
+}
+
+/**
+ * Pickup day field is shown when any day is configured; whether a given route
+ * requires one is decided by pbc_route_requires_pickup_day().
+ */
 function pbc_checkout_pickup_day_required() {
     return pbc_regional_routes_apply_to_cart() && count( pbc_get_regional_pickup_days() ) > 0;
+}
+
+function pbc_route_requires_pickup_day( $route_slug ) {
+    return pbc_checkout_pickup_day_required() && count( pbc_get_regional_pickup_days_for_route( $route_slug ) ) > 0;
 }
 
 function pbc_get_selected_delivery_pickup_day_slug() {
@@ -207,8 +273,10 @@ function pbc_get_selected_delivery_pickup_day_slug() {
  */
 function pbc_get_delivery_pickup_day_checkout_field() {
     $options = [ '' => __( 'Select your pickup day', 'sage' ) ];
+    $route   = pbc_get_selected_delivery_route_slug();
+    $days    = $route ? pbc_get_regional_pickup_days_for_route( $route ) : pbc_get_regional_pickup_days();
 
-    foreach ( pbc_get_regional_pickup_days() as $day ) {
+    foreach ( $days as $day ) {
         $options[ $day['slug'] ] = $day['label'];
     }
 
@@ -298,8 +366,9 @@ function pbc_get_regional_shipping_pickup_day_label() {
         return '';
     }
 
-    $slug = pbc_get_selected_delivery_pickup_day_slug();
-    $day  = $slug ? pbc_get_regional_pickup_day_by_slug( $slug ) : null;
+    $slug  = pbc_get_selected_delivery_pickup_day_slug();
+    $route = pbc_get_selected_delivery_route_slug();
+    $day   = $slug ? pbc_get_regional_pickup_day_for_route( $slug, $route ) : null;
 
     return $day ? $day['label'] : '';
 }
@@ -739,7 +808,7 @@ add_action(
                         'type'         => 'repeater',
                         'layout'       => 'table',
                         'button_label' => 'Add day',
-                        'instructions' => 'Customer must choose one at checkout. Add each date in the delivery window (e.g. Dec 10–14).',
+                        'instructions' => 'Customer must choose one at checkout. Add each date in the delivery window (e.g. Dec 10–14) and tick the routes it applies to.',
                         'sub_fields'   => [
                             [
                                 'key'            => 'field_pbc_pickup_day_date',
@@ -756,6 +825,16 @@ add_action(
                                 'name'  => 'customer_label',
                                 'type'  => 'text',
                                 'instructions' => 'Defaults to formatted date if blank.',
+                            ],
+                            [
+                                'key'          => 'field_pbc_pickup_day_routes',
+                                'label'        => 'Routes',
+                                'name'         => 'routes',
+                                'type'         => 'checkbox',
+                                'choices'      => [],
+                                'layout'       => 'vertical',
+                                'return_format' => 'value',
+                                'instructions' => 'Leave blank to offer this day on every route. Save new routes first to see them here.',
                             ],
                             [
                                 'key'           => 'field_pbc_pickup_day_active',
@@ -787,6 +866,92 @@ add_action(
         );
     },
     15
+);
+
+/**
+ * Populate the pickup-day "Routes" checkboxes from the Delivery routes repeater.
+ */
+add_filter(
+    'acf/load_field/key=field_pbc_pickup_day_routes',
+    function ( $field ) {
+        $field['choices'] = [];
+        $rows             = function_exists( 'get_field' ) ? get_field( 'regional_routes', 'option', false ) : [];
+
+        if ( ! is_array( $rows ) ) {
+            return $field;
+        }
+
+        foreach ( $rows as $row ) {
+            // Unformatted rows are keyed by field key.
+            $slug  = sanitize_title( $row['field_pbc_route_slug'] ?? ( $row['route_slug'] ?? '' ) );
+            $label = (string) ( $row['field_pbc_route_customer_label'] ?? ( $row['customer_label'] ?? '' ) );
+
+            if ( $slug !== '' ) {
+                $field['choices'][ $slug ] = $label !== '' ? $label : $slug;
+            }
+        }
+
+        return $field;
+    }
+);
+
+/**
+ * Rebuild the pickup-day select when the route changes.
+ */
+add_action(
+    'wp_footer',
+    function () {
+        if ( ! function_exists( 'is_checkout' ) || ! is_checkout() || is_order_received_page() ) {
+            return;
+        }
+
+        if ( ! pbc_checkout_route_field_required() || ! pbc_checkout_pickup_day_required() ) {
+            return;
+        }
+        ?>
+        <script>
+        (function () {
+            var map = <?php echo wp_json_encode( pbc_get_pickup_days_by_route_map() ); ?>;
+            var placeholder = <?php echo wp_json_encode( __( 'Select your pickup day', 'sage' ) ); ?>;
+            var chooseRoute = <?php echo wp_json_encode( __( 'Choose a route first', 'sage' ) ); ?>;
+
+            function sync() {
+                var route = document.getElementById('pbc_delivery_route');
+                var day = document.getElementById('pbc_delivery_pickup_day');
+                if (!route || !day) return;
+
+                var row = document.getElementById('pbc_delivery_pickup_day_field') || day.parentNode;
+                var days = route.value ? (map[route.value] || []) : null;
+                var current = day.value;
+
+                day.innerHTML = '';
+                day.appendChild(new Option(days === null ? chooseRoute : placeholder, ''));
+
+                (days || []).forEach(function (d) {
+                    day.appendChild(new Option(d.label, d.slug, false, d.slug === current));
+                });
+
+                day.disabled = days === null;
+                row.style.display = (days !== null && days.length === 0) ? 'none' : '';
+            }
+
+            document.addEventListener('change', function (e) {
+                if (e.target && e.target.id === 'pbc_delivery_route') {
+                    sync();
+                    if (window.jQuery) window.jQuery(document.body).trigger('update_checkout');
+                }
+            });
+
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', sync);
+            } else {
+                sync();
+            }
+        })();
+        </script>
+        <?php
+    },
+    50
 );
 
 add_filter(
@@ -970,8 +1135,10 @@ add_action(
             WC()->session->set( 'pbc_delivery_route_slug', sanitize_title( $data['pbc_delivery_route'] ) );
         }
 
-        if ( ! empty( $data['pbc_delivery_pickup_day'] ) ) {
-            WC()->session->set( 'pbc_delivery_pickup_day_slug', sanitize_title( $data['pbc_delivery_pickup_day'] ) );
+        if ( isset( $data['pbc_delivery_pickup_day'] ) || ! empty( $data['pbc_delivery_route'] ) ) {
+            // Clear a stale day when the route changes and the select resets.
+            $day_slug = isset( $data['pbc_delivery_pickup_day'] ) ? sanitize_title( $data['pbc_delivery_pickup_day'] ) : '';
+            WC()->session->set( 'pbc_delivery_pickup_day_slug', $day_slug );
         }
 
         if ( pbc_regional_routes_apply_to_cart() && WC()->cart ) {
@@ -995,12 +1162,19 @@ add_action(
             wc_add_notice( __( 'Please select a valid delivery route for this order.', 'sage' ), 'error' );
         }
 
-        if ( pbc_checkout_pickup_day_required() ) {
+        if ( $route && pbc_route_requires_pickup_day( $route['slug'] ) ) {
             $day_slug = isset( $_POST['pbc_delivery_pickup_day'] ) ? sanitize_title( wp_unslash( $_POST['pbc_delivery_pickup_day'] ) ) : '';
-            $day      = pbc_get_regional_pickup_day_by_slug( $day_slug );
+            $day      = pbc_get_regional_pickup_day_for_route( $day_slug, $route['slug'] );
 
             if ( ! $day ) {
-                wc_add_notice( __( 'Please select a valid delivery day for this delivery run.', 'sage' ), 'error' );
+                wc_add_notice(
+                    sprintf(
+                        /* translators: %s: delivery route label */
+                        __( 'Please select a valid delivery day for %s.', 'sage' ),
+                        $route['label']
+                    ),
+                    'error'
+                );
             }
         }
     }
@@ -1031,7 +1205,7 @@ add_action(
 
         if ( isset( $_POST['pbc_delivery_pickup_day'] ) && $_POST['pbc_delivery_pickup_day'] !== '' ) {
             $day_slug = sanitize_title( wp_unslash( $_POST['pbc_delivery_pickup_day'] ) );
-            $day      = pbc_get_regional_pickup_day_by_slug( $day_slug );
+            $day      = pbc_get_regional_pickup_day_for_route( $day_slug, $route['slug'] );
 
             if ( $day ) {
                 update_post_meta( $order_id, PBC_ORDER_PICKUP_DAY_META, $day['date'] );
