@@ -307,6 +307,22 @@ function pbc_get_delivery_pickup_day_checkout_field() {
     return $field;
 }
 
+/**
+ * Notice that an adult with ID must accept the delivery.
+ */
+function pbc_get_delivery_id_notice() {
+    $notice = function_exists( 'get_field' ) ? get_field( 'regional_delivery_id_notice', 'option' ) : '';
+
+    if ( ! is_string( $notice ) || trim( $notice ) === '' ) {
+        $notice = __(
+            'Someone 18 or older must be present with valid government-issued photo ID to accept this delivery.',
+            'sage'
+        );
+    }
+
+    return trim( $notice );
+}
+
 function pbc_regional_event_label() {
     if ( ! function_exists( 'get_field' ) ) {
         return '';
@@ -464,6 +480,10 @@ function pbc_render_checkout_delivery_route_section() {
             );
         }
         ?>
+        <p class="pbc-checkout-route__id-notice" role="note">
+            <strong><?php esc_html_e( 'ID required:', 'sage' ); ?></strong>
+            <?php echo esc_html( pbc_get_delivery_id_notice() ); ?>
+        </p>
     </section>
     <?php
     $GLOBALS['pbc_rendering_delivery_route'] = false;
@@ -770,6 +790,15 @@ add_action(
                         'name'  => 'regional_event_checkout_message',
                         'type'  => 'textarea',
                         'rows'  => 3,
+                    ],
+                    [
+                        'key'          => 'field_pbc_regional_delivery_id_notice',
+                        'label'        => 'ID-at-delivery notice',
+                        'name'         => 'regional_delivery_id_notice',
+                        'type'         => 'textarea',
+                        'rows'         => 2,
+                        'placeholder'  => 'Someone 18 or older must be present with valid government-issued photo ID to accept this delivery.',
+                        'instructions' => 'Shown at checkout, on the order confirmation page and in order emails. Leave blank for the default.',
                     ],
                     [
                         'key'          => 'field_pbc_regional_routes',
@@ -1289,7 +1318,7 @@ add_action(
                 echo __( 'Delivery:', 'sage' ) . ' ' . $details['day'] . "\n";
             }
 
-            echo "\n";
+            echo __( 'ID required:', 'sage' ) . ' ' . pbc_get_delivery_id_notice() . "\n\n";
 
             return;
         }
@@ -1302,6 +1331,9 @@ add_action(
             <?php if ( $details['day'] !== '' ) : ?>
                 <strong><?php esc_html_e( 'Delivery:', 'sage' ); ?></strong> <?php echo esc_html( $details['day'] ); ?>
             <?php endif; ?>
+        </p>
+        <p style="margin:0 0 16px;">
+            <strong><?php esc_html_e( 'ID required:', 'sage' ); ?></strong> <?php echo esc_html( pbc_get_delivery_id_notice() ); ?>
         </p>
         <?php
     },
@@ -1330,6 +1362,10 @@ add_action(
                 <?php if ( $details['day'] !== '' ) : ?>
                     <strong><?php esc_html_e( 'Delivery:', 'sage' ); ?></strong> <?php echo esc_html( $details['day'] ); ?>
                 <?php endif; ?>
+            </p>
+            <p class="pbc-order-delivery__id-notice">
+                <strong><?php esc_html_e( 'ID required:', 'sage' ); ?></strong>
+                <?php echo esc_html( pbc_get_delivery_id_notice() ); ?>
             </p>
         </section>
         <?php

@@ -991,6 +991,14 @@ div.pp_woocommerce_quick_view .pp_close {
     max-width: 42rem;
   }
 
+  &__id-notice {
+    border-top: 1px solid rgba(0, 0, 0, 0.1);
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    margin: 1.25rem 0 0;
+    padding-top: 1rem;
+  }
+
   .pbc-checkout-route-field {
     margin: 0;
 
